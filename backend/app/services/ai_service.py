@@ -1,43 +1,9 @@
 import os
 import json
-import time
-import requests
-import boto3
 from openai import OpenAI
 from app.core.config import settings
 from app.core.activity_logger import log_activity
-from app.services.cloudwatch_service import publish_ai_metric
 
-def get_bedrock_client():
-    if not settings.AWS_BEDROCK_ENABLED:
-        return None
-    try:
-        kwargs = {"region_name": settings.AWS_REGION}
-        if settings.AWS_ACCESS_KEY_ID and settings.AWS_SECRET_ACCESS_KEY:
-            kwargs["aws_access_key_id"] = settings.AWS_ACCESS_KEY_ID
-            kwargs["aws_secret_access_key"] = settings.AWS_SECRET_ACCESS_KEY
-        return boto3.client("bedrock-runtime", **kwargs)
-    except Exception:
-        return None
-
-def call_bedrock(prompt: str, system_instruction: str = None, temperature: float = 0.4, max_tokens: int = 4096):
-    client = get_bedrock_client()
-    if not client:
-        raise ValueError("AWS Bedrock client is not configured or disabled.")
-    
-    messages = [{"role": "user", "content": [{"text": prompt}]}]
-    system_prompts = [{"text": system_instruction}] if system_instruction else []
-    
-    response = client.converse(
-        modelId=settings.AWS_BEDROCK_MODEL,
-        messages=messages,
-        system=system_prompts,
-        inferenceConfig={
-            "temperature": temperature,
-            "maxTokens": max_tokens
-        }
-    )
-    return response["output"]["message"]["content"][0]["text"]
 
 def get_nvidia_client():
     api_key = settings.NVIDIA_API_KEY or os.getenv("NVIDIA_API_KEY", "")
@@ -45,32 +11,13 @@ def get_nvidia_client():
         return None
     return OpenAI(
         api_key=api_key,
-        base_url=settings.NVIDIA_BASE_URL
+        base_url=settings.NVIDIA_BASE_URL,
+        max_retries=0,
     )
 
-def call_nvidia(prompt: str, system_instruction: str = None, temperature: float = 1.0, max_tokens: int = 16384):
-    client = get_nvidia_client()
-    if not client:
-        raise ValueError("NVIDIA NIM API key is not configured.")
-    
-    messages = []
-    if system_instruction:
-        messages.append({"role": "system", "content": system_instruction})
-    messages.append({"role": "user", "content": prompt})
-    
-    extra_body = {"chat_template_kwargs": {"enable_thinking": True}}
 
-    completion = client.chat.completions.create(
-        model=settings.NVIDIA_MODEL,
-        messages=messages,
-        temperature=temperature,
-        top_p=0.95,
-        max_tokens=max_tokens,
-        extra_body=extra_body,
-        stream=True,
-        timeout=settings.NVIDIA_TIMEOUT
-    )
-    
+def _collect_stream_content(completion) -> str:
+    """Collect text delta chunks from an OpenAI-compatible streaming completion."""
     content_chunks = []
     for chunk in completion:
         if not chunk.choices:
@@ -78,12 +25,77 @@ def call_nvidia(prompt: str, system_instruction: str = None, temperature: float 
         content = chunk.choices[0].delta.content
         if content is not None:
             content_chunks.append(content)
-            
     return "".join(content_chunks)
 
+
+def call_nvidia_mistral(
+    prompt: str,
+    system_instruction: str = None,
+    temperature: float = 0.5,
+    max_tokens: int = 4096,
+):
+    """Call NVIDIA NIM Mistral model for doc generation and chatbot tasks."""
+    client = get_nvidia_client()
+    if not client:
+        raise ValueError("NVIDIA NIM API key is not configured.")
+
+    messages = []
+    if system_instruction:
+        messages.append({"role": "system", "content": system_instruction})
+    messages.append({"role": "user", "content": prompt})
+
+    completion = client.chat.completions.create(
+        model=settings.NVIDIA_MISTRAL_MODEL,
+        messages=messages,
+        temperature=temperature,
+        top_p=1,
+        max_tokens=max_tokens,
+        stream=True,
+        extra_body={
+            "frequency_penalty": 0,
+            "presence_penalty": 0,
+            "reasoning_effort": settings.NVIDIA_MISTRAL_REASONING_EFFORT,
+        },
+        timeout=settings.NVIDIA_TIMEOUT,
+    )
+    return _collect_stream_content(completion)
+
+
+def call_nvidia_nemotron(
+    prompt: str,
+    system_instruction: str = None,
+    temperature: float = 1.0,
+    max_tokens: int = 16384,
+):
+    """Call NVIDIA NIM Nemotron model for complex reasoning and code generation tasks."""
+    client = get_nvidia_client()
+    if not client:
+        raise ValueError("NVIDIA NIM API key is not configured.")
+
+    messages = []
+    if system_instruction:
+        messages.append({"role": "system", "content": system_instruction})
+    messages.append({"role": "user", "content": prompt})
+
+    completion = client.chat.completions.create(
+        model=settings.NVIDIA_NEMOTRON_MODEL,
+        messages=messages,
+        temperature=temperature,
+        top_p=0.95,
+        max_tokens=max_tokens,
+        seed=42,
+        extra_body={"chat_template_kwargs": {"enable_thinking": True}},
+        stream=True,
+        timeout=settings.NVIDIA_TIMEOUT,
+    )
+    return _collect_stream_content(completion)
+
+
 # Backward compatibility aliases
+call_nvidia = call_nvidia_nemotron
 get_openrouter_client = get_nvidia_client
-call_openrouter = call_nvidia
+call_openrouter = call_nvidia_nemotron
+
 
 def get_groq_client():
     api_key = settings.GROQ_API_KEY or os.getenv("GROQ_API_KEY", "")
@@ -94,8 +106,9 @@ def get_groq_client():
         base_url=settings.GROQ_BASE_URL,
         default_headers={
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
-        }
+        },
     )
+
 
 def call_groq(prompt: str, system_instruction: str = None, temperature: float = 0.4, max_tokens: int = 4096):
     client = get_groq_client()
@@ -106,147 +119,106 @@ def call_groq(prompt: str, system_instruction: str = None, temperature: float = 
         messages.append({"role": "system", "content": system_instruction})
     messages.append({"role": "user", "content": prompt})
     response = client.chat.completions.create(
-        model="openai/gpt-oss-120b",
+        model=settings.GROQ_MODEL,
         messages=messages,
         temperature=temperature,
         max_tokens=max_tokens,
-        timeout=settings.GROQ_TIMEOUT
+        timeout=settings.GROQ_TIMEOUT,
     )
     msg = response.choices[0].message
     return msg.content or getattr(msg, "reasoning", "") or ""
 
+
 def call_llm(
     prompt: str,
     system_instruction: str = None,
-    temperature: float = 0.4,
-    max_tokens: int = 4096,
+    temperature: float = None,
+    max_tokens: int = None,
     agent_name: str = "Yaduk AI Agent",
-    task_type: str = "fast"
+    task_type: str = "fast",
 ):
     """
-    Task-Aware Intelligent AI Router Waterfall:
-    - task_type="fast": Prioritizes low latency and instant turnaround.
-        Cascade: AWS Bedrock -> Groq (openai/gpt-oss-120b) -> NVIDIA NIM (nemotron-3-ultra-550b-a55b)
-    - task_type="deep": Prioritizes maximum parameter scale and architectural reasoning.
-        Cascade: AWS Bedrock -> NVIDIA NIM (nemotron-3-ultra-550b-a55b) -> Groq (openai/gpt-oss-120b)
+    Task-Aware Intelligent AI Router:
+    - task_type="fast" / "doc" / "chat": Doc generation & chatbot -> Mistral (mistralai/mistral-large-4-1t-a52b),
+      falling back to Groq (if configured) -> Nemotron.
+    - task_type="deep": Complex reasoning & code generation -> Nemotron (nvidia/nemotron-3.5-super-vl-120b-a12b),
+      falling back to Mistral -> Groq (if configured).
     """
-    _llm_start_time = time.time()
     is_deep = (task_type or "").lower() == "deep"
     task_tag = "[DEEP]" if is_deep else "[FAST]"
     tagged_agent = f"{task_tag} {agent_name}"
 
-    # 1. Primary Cloud Tier: AWS Bedrock (if credentials configured)
-    if settings.AWS_BEDROCK_ENABLED and (settings.AWS_ACCESS_KEY_ID or os.getenv("AWS_ACCESS_KEY_ID") or os.getenv("AWS_PROFILE")):
+    nvidia_key = settings.NVIDIA_API_KEY or os.getenv("NVIDIA_API_KEY", "")
+    groq_key = settings.GROQ_API_KEY or os.getenv("GROQ_API_KEY", "")
+
+    mistral_tier = (
+        "NVIDIA Mistral",
+        settings.NVIDIA_MISTRAL_MODEL,
+        nvidia_key,
+        lambda: call_nvidia_mistral(
+            prompt,
+            system_instruction,
+            temperature=0.5 if temperature is None else temperature,
+            max_tokens=max_tokens or 4096,
+        ),
+    )
+    nemotron_tier = (
+        "NVIDIA Nemotron",
+        settings.NVIDIA_NEMOTRON_MODEL,
+        nvidia_key,
+        lambda: call_nvidia_nemotron(
+            prompt,
+            system_instruction,
+            temperature=1.0 if temperature is None else temperature,
+            max_tokens=max_tokens or 16384,
+        ),
+    )
+    groq_tier = (
+        "Groq",
+        settings.GROQ_MODEL,
+        groq_key,
+        lambda: call_groq(
+            prompt,
+            system_instruction,
+            temperature=0.4 if temperature is None else temperature,
+            max_tokens=max_tokens or 4096,
+        ),
+    )
+
+    tiers = [nemotron_tier, mistral_tier, groq_tier] if is_deep else [mistral_tier, groq_tier, nemotron_tier]
+    errors = []
+
+    for idx, (provider_name, model_name, api_key, invoke) in enumerate(tiers):
+        if not api_key:
+            errors.append(f"{provider_name}: API key not configured")
+            continue
         try:
-            res = call_bedrock(prompt, system_instruction, temperature, max_tokens)
+            res = invoke()
             log_activity(
-                agent=f"{tagged_agent} (AWS Bedrock: {settings.AWS_BEDROCK_MODEL})",
+                agent=f"{tagged_agent} ({provider_name}: {model_name})",
                 success=True,
                 error=None,
-                warning_reason=None
+                warning_reason=None,
             )
-            publish_ai_metric(agent_name, "bedrock", (time.time() - _llm_start_time) * 1000, True, task_type)
             return res
-        except Exception as e_bedrock:
-            bedrock_err = str(e_bedrock)
-            next_tier = "NVIDIA NIM" if is_deep else "Groq"
+        except Exception as exc:
+            err_msg = str(exc)
+            errors.append(f"{provider_name}: {err_msg}")
+            next_provider = tiers[idx + 1][0] if idx + 1 < len(tiers) else None
+            warning_reason = (
+                f"{provider_name} failed, falling back to {next_provider}: {err_msg}"
+                if next_provider
+                else f"Reason: {provider_name} fallback generation failed ({err_msg})"
+            )
             log_activity(
-                agent=f"{tagged_agent} (AWS Bedrock)",
+                agent=f"{tagged_agent} ({provider_name})",
                 success=False,
-                error=f"{type(e_bedrock).__name__}: {bedrock_err}",
-                warning_reason=f"Bedrock invocation failed, routing to {next_tier}: {bedrock_err}"
+                error=f"{type(exc).__name__}: {err_msg}",
+                warning_reason=warning_reason,
             )
 
-    # 2. Dynamic Fallback Routing based on Task Priority
-    if is_deep:
-        # DEEP ROUTE: NVIDIA NIM (550B Parameter Reasoning Engine) -> Groq (120B)
-        nvidia_key = settings.NVIDIA_API_KEY or os.getenv("NVIDIA_API_KEY", "")
-        if nvidia_key:
-            try:
-                res = call_nvidia(prompt, system_instruction, temperature=temperature or 1.0, max_tokens=max_tokens)
-                log_activity(
-                    agent=f"{tagged_agent} (NVIDIA NIM: {settings.NVIDIA_MODEL})",
-                    success=True,
-                    error=None,
-                    warning_reason=None
-                )
-                publish_ai_metric(agent_name, "nvidia", (time.time() - _llm_start_time) * 1000, True, task_type)
-                return res
-            except Exception as e_nvidia:
-                nvidia_err = str(e_nvidia)
-                log_activity(
-                    agent=f"{tagged_agent} (NVIDIA NIM)",
-                    success=False,
-                    error=f"{type(e_nvidia).__name__}: {nvidia_err}",
-                    warning_reason=f"NVIDIA NIM failed, falling back to Groq: {nvidia_err}"
-                )
-
-        # Tertiary Fallback for Deep Route: Groq
-        try:
-            res = call_groq(prompt, system_instruction, temperature, max_tokens)
-            log_activity(
-                agent=f"{tagged_agent} (Groq: {settings.GROQ_MODEL})",
-                success=True,
-                error=None,
-                warning_reason=None
-            )
-            publish_ai_metric(agent_name, "groq", (time.time() - _llm_start_time) * 1000, True, task_type)
-            return res
-        except Exception as e_groq:
-            groq_err = str(e_groq)
-            log_activity(
-                agent=f"{tagged_agent} (Groq)",
-                success=False,
-                error=f"{type(e_groq).__name__}: {groq_err}",
-                warning_reason=f"Reason: Groq fallback generation failed ({groq_err})"
-            )
-            publish_ai_metric(agent_name, "all_failed", (time.time() - _llm_start_time) * 1000, False, task_type)
-            raise RuntimeError(f"All AI agent tiers (Bedrock -> NVIDIA NIM -> Groq) failed for {agent_name}: {groq_err}")
-
-    else:
-        # FAST ROUTE: Groq (120B High-Throughput Engine) -> NVIDIA NIM (550B)
-        groq_key = settings.GROQ_API_KEY or os.getenv("GROQ_API_KEY", "")
-        if groq_key:
-            try:
-                res = call_groq(prompt, system_instruction, temperature, max_tokens)
-                log_activity(
-                    agent=f"{tagged_agent} (Groq: {settings.GROQ_MODEL})",
-                    success=True,
-                    error=None,
-                    warning_reason=None
-                )
-                publish_ai_metric(agent_name, "groq", (time.time() - _llm_start_time) * 1000, True, task_type)
-                return res
-            except Exception as e_groq:
-                groq_err = str(e_groq)
-                log_activity(
-                    agent=f"{tagged_agent} (Groq)",
-                    success=False,
-                    error=f"{type(e_groq).__name__}: {groq_err}",
-                    warning_reason=f"Groq failed, falling back to NVIDIA NIM: {groq_err}"
-                )
-
-        # Tertiary Fallback for Fast Route: NVIDIA NIM
-        try:
-            res = call_nvidia(prompt, system_instruction, temperature=temperature or 1.0, max_tokens=max_tokens)
-            log_activity(
-                agent=f"{tagged_agent} (NVIDIA NIM: {settings.NVIDIA_MODEL})",
-                success=True,
-                error=None,
-                warning_reason=None
-            )
-            publish_ai_metric(agent_name, "nvidia", (time.time() - _llm_start_time) * 1000, True, task_type)
-            return res
-        except Exception as e_nvidia:
-            nvidia_err = str(e_nvidia)
-            log_activity(
-                agent=f"{tagged_agent} (NVIDIA NIM)",
-                success=False,
-                error=f"{type(e_nvidia).__name__}: {nvidia_err}",
-                warning_reason=f"Reason: NVIDIA NIM fallback generation failed ({nvidia_err})"
-            )
-            publish_ai_metric(agent_name, "all_failed", (time.time() - _llm_start_time) * 1000, False, task_type)
-            raise RuntimeError(f"All AI agent tiers (Bedrock -> Groq -> NVIDIA NIM) failed for {agent_name}: {nvidia_err}")
+    route_label = "NVIDIA Nemotron -> Mistral -> Groq" if is_deep else "NVIDIA Mistral -> Groq -> Nemotron"
+    raise RuntimeError(f"All AI agent tiers ({route_label}) failed for {agent_name}: {'; '.join(errors)}")
 
 
 def _repair_and_parse_json(text: str):

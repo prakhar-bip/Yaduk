@@ -24,16 +24,25 @@ def check_health(db: Session = Depends(get_db)):
         user_count = db.execute(text("SELECT count(*) FROM users")).scalar()
         student_count = db.execute(text("SELECT count(*) FROM students")).scalar()
         project_count = db.execute(text("SELECT count(*) FROM project_ideas")).scalar()
-        
+        journey_count = db.execute(text("SELECT count(*) FROM user_journeys")).scalar()
+
         db_status = {
             "connected": True,
             "latency_ms": latency_ms,
             "dialect": "postgresql",
-            "active_tables": ["users", "students", "project_ideas", "project_blueprints", "mentor_messages"],
+            "active_tables": [
+                "users",
+                "students",
+                "project_ideas",
+                "project_blueprints",
+                "mentor_messages",
+                "user_journeys",
+            ],
             "records": {
                 "users": user_count,
                 "students": student_count,
                 "project_ideas": project_count,
+                "user_journeys": journey_count,
             },
         }
     except Exception as e:

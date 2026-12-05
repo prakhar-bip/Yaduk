@@ -9,7 +9,6 @@ for a single file along with the complete knowledge base context.
 import time
 from app.services.ai_service import call_llm
 from app.core.activity_logger import log_activity
-from app.services.cloudwatch_service import publish_ai_metric, publish_student_event
 
 
 def generate_single_file(
@@ -152,14 +151,16 @@ def generate_single_file(
     )
 
     start_time = time.time()
+    is_doc_file = file_path.lower().endswith((".md", ".txt"))
+    task_type = "fast" if is_doc_file else "deep"
     try:
         code = call_llm(
             prompt=prompt,
             system_instruction=system,
-            temperature=0.15,
-            max_tokens=8192,
+            temperature=0.5 if is_doc_file else 1.0,
+            max_tokens=4096 if is_doc_file else 16384,
             agent_name=f"Yaduk CodeGen [{file_path}]",
-            task_type="deep"
+            task_type=task_type
         )
 
         # Strip any markdown code fences the LLM might add despite instructions
@@ -172,13 +173,6 @@ def generate_single_file(
             error=None,
             warning_reason=None
         )
-        publish_ai_metric(
-            agent_name=f"CodeGen [{file_path}]",
-            model_tier="codegen",
-            latency_ms=elapsed_ms,
-            success=True,
-            task_type="deep"
-        )
         return code
 
     except Exception as e:
@@ -188,13 +182,6 @@ def generate_single_file(
             success=False,
             error=str(e),
             warning_reason=f"File generation failed after {elapsed_ms:.0f}ms: {str(e)}"
-        )
-        publish_ai_metric(
-            agent_name=f"CodeGen [{file_path}]",
-            model_tier="codegen",
-            latency_ms=elapsed_ms,
-            success=False,
-            task_type="deep"
         )
         raise
 

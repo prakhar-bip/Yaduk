@@ -1,0 +1,67 @@
+services:
+  - type: web
+    name: yaduk-backend
+    runtime: python
+    rootDir: backend
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: ENVIRONMENT
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_URL_UNPOOLED
+        sync: false
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-120b
+      - key: NVIDIA_API_KEY
+        sync: false
+      - key: NVIDIA_BASE_URL
+        value: https://integrate.api.nvidia.com/v1
+      - key: NVIDIA_MISTRAL_MODEL
+        value: mistralai/mistral-large-4-1t-a52b
+      - key: NVIDIA_NEMOTRON_MODEL
+        value: nvidia/nemotron-3.5-super-vl-120b-a12b
+      - key: ALLOWED_ORIGINS
+        value: http://localhost:3000,http://localhost:5173
+      - key: ALLOWED_ORIGIN_REGEX
+        value: ^https://.*\.(vercel\.app|onrender\.com)$
+
+  - type: web
+    name: yaduk-frontend
+    runtime: node
+    rootDir: frontend
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: "22.14.0"
+      - key: NITRO_PRESET
+        value: node-server
+      - key: BACKEND_URL
+        fromService:
+          type: web
+          name: yaduk-backend
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: NVIDIA_API_KEY
+        sync: false
+      - key: NVIDIA_BASE_URL
+        value: https://integrate.api.nvidia.com/v1
+      - key: NVIDIA_MISTRAL_MODEL
+        value: mistralai/mistral-large-4-1t-a52b
+      - key: NVIDIA_NEMOTRON_MODEL
+        value: nvidia/nemotron-3.5-super-vl-120b-a12b
+      - key: GROQ_API_KEY
+        sync: false

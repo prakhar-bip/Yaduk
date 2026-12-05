@@ -163,8 +163,12 @@ function LandingNavbar({
 }
 
 function Home() {
-  const { state, update, award, reset, hydrated } = useJourney();
-  const { user, isAuthenticated, isLoading, logout } = useAuth();
+  const { user, token, isAuthenticated, isLoading, logout } = useAuth();
+  const { state, update, award, reset, hydrated } = useJourney({
+    token,
+    isGuest: user?.isGuest,
+    authLoading: isLoading,
+  });
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalTab, setAuthModalTab] = useState<"login" | "register">("login");
   const [busy, setBusy] = useState<string | null>(null);
@@ -203,7 +207,7 @@ function Home() {
         "Are you sure you want to reset your capstone project flow? All current progress will be reset back to Stage 1: Discovery."
       );
       if (!confirmed) return;
-      reset();
+      reset({ syncRemote: true });
       sessionStorage.setItem("yaduk.studio_active", "1");
       update({ stage: "discovery" });
       toast.info("Project flow reset to Stage 1: Discovery");

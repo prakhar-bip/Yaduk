@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { generateJson, generateText } from "./ai-gateway.server";
+import { getBackendCandidates } from "./backend-url";
 import type {
   ApiRouteSpec,
   BackendContractDoc,
@@ -132,6 +133,8 @@ export const analyzeFeasibility = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     return await generateJson<Feasibility>({
       system: SYSTEM,
+      agentName: "Project Feasibility Analyst Agent",
+      taskType: "deep",
       prompt: `${profileBlock(data.profile)}
 
 SELECTED PROJECT:
@@ -160,6 +163,8 @@ export const generateBlueprint = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const res = await generateJson<Blueprint>({
       system: SYSTEM,
+      agentName: "AI Project Architect Agent",
+      taskType: "deep",
       prompt: `${profileBlock(data.profile)}
 
 FINAL PROJECT: ${JSON.stringify(data.idea)}
@@ -337,6 +342,8 @@ export const updateBlueprint = createServerFn({ method: "POST" })
     try {
       const res = await generateJson<{ blueprint: Blueprint; changeSummary: string }>({
         system: SYSTEM,
+        agentName: "Yaduk Blueprint Modifier Agent",
+        taskType: "deep",
         prompt: `${profileBlock(data.profile)}
 
 CURRENT BLUEPRINT:
@@ -1539,6 +1546,7 @@ JSON Shape:
           "You produce concrete, rigorous, production-grade technical contracts with real SQL DDL and JSON schemas.",
         prompt,
         agentName: "Yaduk Backend Contract Architect",
+        taskType: "deep",
       });
 
       if (
@@ -2192,11 +2200,7 @@ async function callCodegenEndpoint(requestBody: Record<string, unknown>): Promis
   const screenContext = requestBody['screen_context'] as any;
   const mvpFeatures = (requestBody['mvp_features'] as any[]) || [];
 
-  const candidates = [
-    process.env['BACKEND_URL']?.replace(/\/+$/, ''),
-    'http://yaduk-api-env.eba-dkrzgicw.us-east-1.elasticbeanstalk.com',
-    'http://127.0.0.1:8000',
-  ].filter(Boolean) as string[];
+  const candidates = getBackendCandidates();
   
   // 1. First try native backend /api/codegen/generate-file endpoint if present
   for (const url of candidates) {
@@ -2217,7 +2221,7 @@ async function callCodegenEndpoint(requestBody: Record<string, unknown>): Promis
     }
   }
 
-  // 2. Direct AI Gateway Text Generation (/api/gateway/generate-text on live EB backend)
+  // 2. Direct AI Gateway Text Generation (/api/gateway/generate-text on backend)
   try {
     const promptSections: string[] = [
       `You are generating ONE complete source code file: \`${filePath}\``,
@@ -2262,12 +2266,14 @@ async function callCodegenEndpoint(requestBody: Record<string, unknown>): Promis
 
     const system = "You are a Principal Software Engineer. Output strictly raw, complete, runnable source code without markdown fences or conversational text.";
 
+    const isDocFile = /\.(md|txt)$/i.test(filePath);
     const generated = await generateText({
       system,
       prompt: promptSections.join('\n'),
-      temperature: 0.15,
-      maxTokens: 1800,
+      temperature: isDocFile ? 0.5 : 1.0,
+      maxTokens: isDocFile ? 4096 : 16384,
       agentName: `Yaduk CodeGen [${filePath}]`,
+      taskType: isDocFile ? "fast" : "deep",
     });
 
     if (generated && generated.trim().length > 40) {
@@ -2848,9 +2854,10 @@ export const generateBackendEngine = createServerFn({ method: "POST" })
       const codeText = await generateText({
         system: "You are a Senior Backend Systems Engineer. Output complete, runnable code files.",
         prompt,
-        temperature: 0.2,
-        maxTokens: 2500,
+        temperature: 1.0,
+        maxTokens: 16384,
         agentName: "Yaduk Engine 1 (Backend Architect)",
+        taskType: "deep",
       });
 
       const parsed = parseDelimitedCodeFiles(codeText);
@@ -3124,9 +3131,10 @@ export const generateFrontendEngine = createServerFn({ method: "POST" })
       const codeText = await generateText({
         system: "You are an expert Frontend Architect. Output complete, runnable React TypeScript code.",
         prompt,
-        temperature: 0.2,
-        maxTokens: 2500,
+        temperature: 1.0,
+        maxTokens: 16384,
         agentName: "Yaduk Engine 2 (Frontend Architect)",
+        taskType: "deep",
       });
 
       const parsed = parseDelimitedCodeFiles(codeText);

@@ -11,8 +11,7 @@ node_modules/
 dist/
 .output/
 .nitro/
-.wrangler/
-.amplify-hosting/
+.vercel/
 
 # Environment files (NEVER commit real secrets)
 .env
@@ -36,3 +35,4 @@ Thumbs.db
 # Archives
 *.zip
 
+.neon

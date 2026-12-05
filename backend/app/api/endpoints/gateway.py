@@ -9,13 +9,15 @@ class GenerateJsonRequest(BaseModel):
     system: str
     prompt: str
     agent_name: Optional[str] = "Yaduk JSON Gateway Agent"
+    task_type: Optional[str] = "fast"
 
 class GenerateTextRequest(BaseModel):
     system: Optional[str] = None
     prompt: str
-    temperature: Optional[float] = 0.3
-    max_tokens: Optional[int] = 8192
+    temperature: Optional[float] = None
+    max_tokens: Optional[int] = None
     agent_name: Optional[str] = "Yaduk Code Architect Agent"
+    task_type: Optional[str] = "deep"
 
 class ChatMessage(BaseModel):
     role: str
@@ -29,13 +31,16 @@ class ChatRequest(BaseModel):
 @router.post("/generate-json")
 def gateway_generate_json(req: GenerateJsonRequest):
     """
-    Direct JSON generation bridge for frontend server functions using zero-cost Nvidia NIM.
+    Direct JSON generation bridge for frontend server functions:
+    - task_type="fast": Mistral (doc generation & structured summaries)
+    - task_type="deep": Nemotron (complex architectural & feasibility reasoning)
     """
     try:
         data = generate_raw_json(
             system=req.system,
             prompt=req.prompt,
-            agent_name=req.agent_name or "Yaduk JSON Gateway Agent"
+            agent_name=req.agent_name or "Yaduk JSON Gateway Agent",
+            task_type=req.task_type or "fast",
         )
         return data
     except Exception as e:
@@ -44,17 +49,18 @@ def gateway_generate_json(req: GenerateJsonRequest):
 @router.post("/generate-text")
 def gateway_generate_text(req: GenerateTextRequest):
     """
-    Direct code and text generation bridge for frontend server functions using zero-cost Nvidia NIM.
-    Ideal for source code files, documentation, and markdown artifacts with zero JSON escaping friction.
+    Direct code and text generation bridge for frontend server functions:
+    - task_type="deep" (default): Nemotron for code generation & deep reasoning
+    - task_type="fast": Mistral for documentation & markdown generation
     """
     try:
         text = call_llm(
             prompt=req.prompt,
             system_instruction=req.system,
-            temperature=req.temperature or 0.3,
-            max_tokens=req.max_tokens or 8192,
+            temperature=req.temperature,
+            max_tokens=req.max_tokens,
             agent_name=req.agent_name or "Yaduk Code Architect Agent",
-            task_type="deep"
+            task_type=req.task_type or "deep",
         )
         return {"text": text}
     except Exception as e:
@@ -63,7 +69,7 @@ def gateway_generate_text(req: GenerateTextRequest):
 @router.post("/chat")
 def gateway_chat(req: ChatRequest):
     """
-    Direct mentor chat response using task-aware router with Groq fallback.
+    Direct mentor chat response routed to Mistral (with Groq/Nemotron fallback).
     """
     try:
         if req.system and req.system.strip():
@@ -108,7 +114,7 @@ def gateway_chat(req: ChatRequest):
         text = call_llm(
             prompt=last_msg,
             system_instruction=system,
-            temperature=0.6,
+            temperature=0.5,
             max_tokens=4096,
             agent_name="Yaduk Direct Chat Mentor Agent",
             task_type="fast"

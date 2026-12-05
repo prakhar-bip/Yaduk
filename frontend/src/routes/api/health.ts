@@ -1,13 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { getBackendCandidates } from "@/lib/backend-url";
 
-function getBackendCandidates(): string[] {
-  const candidates: string[] = [];
-  if (process.env["BACKEND_URL"]) {
-    candidates.push(process.env["BACKEND_URL"].replace(/\/+$/, ""));
-  }
-  candidates.push("http://yaduk-api-env.eba-dkrzgicw.us-east-1.elasticbeanstalk.com");
-  candidates.push("http://127.0.0.1:8000");
-  return Array.from(new Set(candidates));
+function detectHostingPlatform(): string {
+  if (typeof process === "undefined") return "Browser";
+  if (process.env["VERCEL"] || process.env["VERCEL_ENV"]) return "Vercel Serverless / Edge";
+  if (process.env["RENDER"]) return "Render Web Service";
+  return "Node SSR Server";
 }
 
 export const Route = createFileRoute("/api/health")({
@@ -44,7 +42,7 @@ export const Route = createFileRoute("/api/health")({
               status: isHealthy ? "healthy" : "degraded",
               frontend: {
                 status: "online",
-                platform: "AWS Amplify Hosting (Edge CDN)",
+                platform: detectHostingPlatform(),
                 timestamp: new Date().toISOString(),
               },
               backend: backendData || {
@@ -55,7 +53,7 @@ export const Route = createFileRoute("/api/health")({
               active_backend_url: activeBackendUrl,
             },
             null,
-            2
+            2,
           ),
           {
             status: isHealthy ? 200 : 503,
@@ -63,7 +61,7 @@ export const Route = createFileRoute("/api/health")({
               "Content-Type": "application/json",
               "Cache-Control": "no-cache, no-store, must-revalidate",
             },
-          }
+          },
         );
       },
     },

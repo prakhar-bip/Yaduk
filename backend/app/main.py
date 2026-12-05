@@ -2,9 +2,9 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from app.core.config import settings
 from app.core.activity_logger import log_activity, print_log_header
-from app.api.endpoints import discovery, projects, gateway, auth, health, artifacts, codegen
+from app.api.endpoints import discovery, projects, gateway, auth, health, codegen, journey
 from app.db.database import engine, Base, get_db
-from app.models import student, project, user
+from app.models import student, project, user, journey as journey_model
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from fastapi import Depends
@@ -33,6 +33,7 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.ALLOWED_ORIGINS,
+    allow_origin_regex=settings.ALLOWED_ORIGIN_REGEX or None,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -75,8 +76,8 @@ app.include_router(discovery.router, prefix=settings.API_V1_STR + "/discovery", 
 app.include_router(projects.router, prefix=settings.API_V1_STR + "/projects", tags=["Projects"])
 app.include_router(gateway.router, prefix=settings.API_V1_STR + "/gateway", tags=["Gateway"])
 app.include_router(health.router, prefix=settings.API_V1_STR + "/health", tags=["Health"])
-app.include_router(artifacts.router, prefix=settings.API_V1_STR + "/artifacts", tags=["Artifacts"])
 app.include_router(codegen.router, prefix=settings.API_V1_STR + "/codegen", tags=["CodeGen"])
+app.include_router(journey.router, prefix=settings.API_V1_STR + "/journey", tags=["Journey"])
 
 @app.get("/health", tags=["Health"])
 def root_health(db: Session = Depends(get_db)):

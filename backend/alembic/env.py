@@ -7,14 +7,23 @@ from alembic import context
 # Add the backend directory to sys.path so we can import app modules
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+from app.core.config import settings
 from app.db.database import Base
-from app.models import student, project, user  # noqa: F401 — ensure models are registered
+from app.models import student, project, user, journey  # noqa: F401 — ensure models are registered
 
 config = context.config
 
-# Override sqlalchemy.url from environment if available
-db_url = os.getenv("SQLALCHEMY_DATABASE_URI")
+# Prefer Neon's direct unpooled connection for migrations when configured; otherwise fall back
+db_url = (
+    os.getenv("DATABASE_URL_UNPOOLED")
+    or settings.DATABASE_URL_UNPOOLED
+    or os.getenv("SQLALCHEMY_DATABASE_URI")
+    or os.getenv("DATABASE_URL")
+    or settings.SQLALCHEMY_DATABASE_URI
+)
 if db_url:
+    if db_url.startswith("postgres://"):
+        db_url = db_url.replace("postgres://", "postgresql://", 1)
     config.set_main_option("sqlalchemy.url", db_url)
 
 if config.config_file_name is not None:

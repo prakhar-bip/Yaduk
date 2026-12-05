@@ -81,6 +81,7 @@ JSON shape:
  "nextThreeMoves":["3 concrete things to do first, in order"],
  "bossRisks":["3 short risks with a hint at how to dodge each"]}`,
                 agentName: "Yaduk Blueprint Summarizer Agent",
+                taskType: "fast",
               });
 
               if (scroll?.tldr && scroll?.pitch) {
@@ -125,6 +126,7 @@ Apply the change and return the FULL updated blueprint, keeping every field and 
 student's skills, constraints and goal. Keep untouched parts identical.
 JSON shape: {"blueprint": <same schema as the current blueprint>, "changeSummary":"one sentence on what changed"}`,
                 agentName: "Yaduk Blueprint Modifier Agent",
+                taskType: "deep",
               });
 
               if (res?.blueprint && res?.changeSummary) {

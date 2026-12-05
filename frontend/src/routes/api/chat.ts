@@ -3,6 +3,8 @@ import { convertToModelMessages, streamText, type UIMessage } from "ai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 
 import { detectTopic, getTopicPrompt, type TopicType } from "@/lib/mentor-knowledge";
+import { getBackendCandidates } from "@/lib/backend-url";
+import { MISTRAL_MODEL_ID, readSseDeltaContent } from "@/lib/ai-gateway.server";
 import type { Blueprint, StudentProfile } from "@/lib/types";
 
 type Body = {
@@ -15,10 +17,6 @@ type Body = {
   currentTopic?: TopicType;
   history?: Array<{ role: string; content: string }>;
 };
-
-const BACKEND_URL =
-  process.env["BACKEND_URL"]?.replace(/\/+$/, "") ||
-  "http://yaduk-api-env.eba-dkrzgicw.us-east-1.elasticbeanstalk.com";
 
 function logTerminalActivity(
   agent: string,
@@ -59,12 +57,115 @@ export const Route = createFileRoute("/api/chat")({
             const blueprint = body.context?.blueprint;
             const systemPrompt = getTopicPrompt(blueprint, profile, activeTopic);
 
-            const groqKey = process.env["GROQ_API_KEY"] || "";
+            const nvidiaKey = process.env["NVIDIA_API_KEY"]?.trim() || "";
+            const nvidiaBase = (
+              process.env["NVIDIA_BASE_URL"] || "https://integrate.api.nvidia.com/v1"
+            ).replace(/\/+$/, "");
+            const mistralModel = process.env["NVIDIA_MISTRAL_MODEL"] || MISTRAL_MODEL_ID;
+            const groqKey = process.env["GROQ_API_KEY"]?.trim() || "";
 
-            // Strategy A: Direct Groq API strictly using openai/gpt-oss-120b with Cloudflare WAF bypass header
+            // Strategy A: Direct NVIDIA NIM Mistral model (primary chatbot engine)
+            if (nvidiaKey) {
+              try {
+                const mistralRes = await fetch(`${nvidiaBase}/chat/completions`, {
+                  method: "POST",
+                  headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${nvidiaKey}`,
+                    Accept: "text/event-stream",
+                  },
+                  body: JSON.stringify({
+                    model: mistralModel,
+                    messages: [
+                      {
+                        role: "system",
+                        content: systemPrompt,
+                      },
+                      ...messages,
+                    ],
+                    max_tokens: 4096,
+                    temperature: 0.5,
+                    top_p: 1,
+                    frequency_penalty: 0,
+                    presence_penalty: 0,
+                    reasoning_effort: process.env["NVIDIA_MISTRAL_REASONING_EFFORT"] || "low",
+                    stream: true,
+                  }),
+                  signal: AbortSignal.timeout(45000),
+                });
+
+                if (mistralRes.ok) {
+                  const reply = await readSseDeltaContent(mistralRes);
+                  if (reply) {
+                    logTerminalActivity(
+                      `Yaduk Chat Mentor Agent (NVIDIA Mistral: ${mistralModel} [${activeTopic}])`,
+                      true,
+                      null,
+                      null,
+                    );
+                    return new Response(JSON.stringify({ text: reply, activeTopic }), {
+                      status: 200,
+                      headers: { "Content-Type": "application/json" },
+                    });
+                  }
+                }
+              } catch (mistralErr: any) {
+                logTerminalActivity(
+                  "Yaduk Chat Mentor Agent (NVIDIA Mistral)",
+                  false,
+                  mistralErr?.message || String(mistralErr),
+                  "Direct NVIDIA Mistral failed, routing to Backend API Gateway",
+                );
+              }
+            }
+
+            // Strategy B: Route through FastAPI Backend API Gateway (routes to Mistral -> Groq -> Nemotron)
+            for (const backendUrl of getBackendCandidates()) {
+              try {
+                const gwRes = await fetch(`${backendUrl}/api/gateway/chat`, {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    messages,
+                    context: { profile, blueprint, activeTopic },
+                    system: systemPrompt,
+                  }),
+                  signal: AbortSignal.timeout(30000),
+                });
+
+                if (gwRes.ok) {
+                  const gwData = await gwRes.json();
+                  if (gwData.text) {
+                    logTerminalActivity(
+                      `Yaduk Chat Mentor Agent (Backend Gateway [${activeTopic}])`,
+                      true,
+                      null,
+                      null,
+                    );
+                    return new Response(JSON.stringify({ text: gwData.text, activeTopic }), {
+                      status: 200,
+                      headers: { "Content-Type": "application/json" },
+                    });
+                  }
+                }
+              } catch (gwErr: any) {
+                logTerminalActivity(
+                  "Yaduk Chat Mentor Agent (Backend Gateway Fallback)",
+                  false,
+                  gwErr?.message || String(gwErr),
+                  `Backend gateway (${backendUrl}) timed out or failed`,
+                );
+              }
+            }
+
+            // Strategy C: Optional Groq fallback if GROQ_API_KEY is configured
             if (groqKey) {
               try {
-                const groqRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+                const groqBase = (
+                  process.env["GROQ_BASE_URL"] || "https://api.groq.com/openai/v1"
+                ).replace(/\/+$/, "");
+                const groqModel = process.env["GROQ_MODEL"] || "openai/gpt-oss-120b";
+                const groqRes = await fetch(`${groqBase}/chat/completions`, {
                   method: "POST",
                   headers: {
                     "Content-Type": "application/json",
@@ -73,7 +174,7 @@ export const Route = createFileRoute("/api/chat")({
                       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
                   },
                   body: JSON.stringify({
-                    model: "openai/gpt-oss-120b",
+                    model: groqModel,
                     messages: [
                       {
                         role: "system",
@@ -93,7 +194,7 @@ export const Route = createFileRoute("/api/chat")({
                   const reply = choice?.content || choice?.reasoning || "";
                   if (reply) {
                     logTerminalActivity(
-                      `Yaduk Chat Mentor Agent (Groq: openai/gpt-oss-120b [${activeTopic}])`,
+                      `Yaduk Chat Mentor Agent (Groq Fallback: ${groqModel} [${activeTopic}])`,
                       true,
                       null,
                       null,
@@ -106,101 +207,12 @@ export const Route = createFileRoute("/api/chat")({
                 }
               } catch (groqErr: any) {
                 logTerminalActivity(
-                  "Yaduk Chat Mentor Agent (Groq Fallback)",
+                  "Yaduk Chat Mentor Agent (Groq Error)",
                   false,
                   groqErr?.message || String(groqErr),
-                  "Direct Groq failed, routing to Elastic Beanstalk gateway",
+                  "Groq fallback request failed",
                 );
               }
-            }
-
-            // Strategy B: Route through Elastic Beanstalk API Gateway (which runs openai/gpt-oss-120b)
-            try {
-              const ebRes = await fetch(`${BACKEND_URL}/api/gateway/chat`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  messages,
-                  context: { profile, blueprint, activeTopic },
-                  system: systemPrompt,
-                }),
-                signal: AbortSignal.timeout(20000),
-              });
-
-              if (ebRes.ok) {
-                const ebData = await ebRes.json();
-                if (ebData.text) {
-                  logTerminalActivity(
-                    `Yaduk Chat Mentor Agent (Elastic Beanstalk Gateway [${activeTopic}])`,
-                    true,
-                    null,
-                    null,
-                  );
-                  return new Response(JSON.stringify({ text: ebData.text, activeTopic }), {
-                    status: 200,
-                    headers: { "Content-Type": "application/json" },
-                  });
-                }
-              }
-            } catch (ebErr: any) {
-              logTerminalActivity(
-                "Yaduk Chat Mentor Agent (EB Fallback)",
-                false,
-                ebErr?.message || String(ebErr),
-                "EB gateway request timed out or failed, falling back to Nvidia NIM",
-              );
-            }
-
-            // Strategy C: Fallback directly to Nvidia NIM
-            try {
-              const nvidiaKey = process.env["NVIDIA_API_KEY"] || "";
-              const nvidiaBase =
-                process.env["NVIDIA_BASE_URL"] || "https://integrate.api.nvidia.com/v1";
-              const nvidiaModel =
-                process.env["NVIDIA_MODEL"] || "nvidia/nemotron-3-ultra-550b-a55b";
-
-              const nimRes = await fetch(`${nvidiaBase}/chat/completions`, {
-                method: "POST",
-                headers: {
-                  "Content-Type": "application/json",
-                  Authorization: `Bearer ${nvidiaKey}`,
-                },
-                body: JSON.stringify({
-                  model: nvidiaModel,
-                  messages: [
-                    {
-                      role: "system",
-                      content: systemPrompt,
-                    },
-                    ...messages,
-                  ],
-                  max_tokens: 4096,
-                  temperature: 0.7,
-                }),
-                signal: AbortSignal.timeout(25000),
-              });
-
-              if (nimRes.ok) {
-                const nimData = await nimRes.json();
-                const reply = nimData.choices?.[0]?.message?.content || "";
-                logTerminalActivity(
-                  `Yaduk Chat Mentor Agent (NVIDIA NIM: ${nvidiaModel} [${activeTopic}])`,
-                  true,
-                  null,
-                  null,
-                );
-                return new Response(JSON.stringify({ text: reply, activeTopic }), {
-                  status: 200,
-                  headers: { "Content-Type": "application/json" },
-                });
-              }
-            } catch (nimErr: any) {
-              logTerminalActivity(
-                "Yaduk Chat Mentor Agent (Nvidia NIM Error)",
-                false,
-                nimErr?.message || String(nimErr),
-                "Nvidia NIM request failed",
-              );
             }
 
             // Strategy D: Resilient default mentor guidance (strictly structured)
@@ -240,11 +252,52 @@ export const Route = createFileRoute("/api/chat")({
           const blueprint = body.context?.blueprint;
           const systemPrompt = getTopicPrompt(blueprint, profile, activeTopic);
 
-          const groqKey = process.env["GROQ_API_KEY"] || "";
-          const nvidiaKey = process.env["NVIDIA_API_KEY"] || "";
+          const nvidiaKey = process.env["NVIDIA_API_KEY"]?.trim() || "";
+          const groqKey = process.env["GROQ_API_KEY"]?.trim() || "";
 
-          // Strictly use openai/gpt-oss-120b with Groq, with User-Agent header
+          // Primary Streaming via NVIDIA NIM Mistral
+          if (nvidiaKey) {
+            const nvidiaBase = (
+              process.env["NVIDIA_BASE_URL"] || "https://integrate.api.nvidia.com/v1"
+            ).replace(/\/+$/, "");
+            const mistralModel = process.env["NVIDIA_MISTRAL_MODEL"] || MISTRAL_MODEL_ID;
+
+            const provider = createOpenAICompatible({
+              name: "nvidia-mistral",
+              baseURL: nvidiaBase,
+              headers: {
+                Authorization: `Bearer ${nvidiaKey}`,
+              },
+              transformRequestBody: (args) => ({
+                ...args,
+                reasoning_effort: process.env["NVIDIA_MISTRAL_REASONING_EFFORT"] || "low",
+              }),
+            });
+
+            const result = streamText({
+              model: provider(mistralModel),
+              system: systemPrompt,
+              messages: await convertToModelMessages(body.messages as UIMessage[]),
+              temperature: 0.5,
+              topP: 1,
+              maxOutputTokens: 4096,
+            });
+
+            logTerminalActivity(
+              `Yaduk Chat Mentor Agent (NVIDIA Mistral: ${mistralModel} [${activeTopic}])`,
+              true,
+              null,
+              null,
+            );
+
+            return result.toUIMessageStreamResponse({
+              originalMessages: body.messages as UIMessage[],
+            });
+          }
+
+          // Fallback Streaming via Groq if NVIDIA_API_KEY is not configured
           if (groqKey) {
+            const groqModel = process.env["GROQ_MODEL"] || "openai/gpt-oss-120b";
             const provider = createOpenAICompatible({
               name: "groq",
               baseURL: process.env["GROQ_BASE_URL"] || "https://api.groq.com/openai/v1",
@@ -256,13 +309,13 @@ export const Route = createFileRoute("/api/chat")({
             });
 
             const result = streamText({
-              model: provider("openai/gpt-oss-120b"),
+              model: provider(groqModel),
               system: systemPrompt,
               messages: await convertToModelMessages(body.messages as UIMessage[]),
             });
 
             logTerminalActivity(
-              `Yaduk Chat Mentor Agent (Groq: openai/gpt-oss-120b [${activeTopic}])`,
+              `Yaduk Chat Mentor Agent (Groq: ${groqModel} [${activeTopic}])`,
               true,
               null,
               null,
@@ -273,36 +326,12 @@ export const Route = createFileRoute("/api/chat")({
             });
           }
 
-          // Secondary Fallback Streaming via Nvidia NIM
-          const nvidiaBase =
-            process.env["NVIDIA_BASE_URL"] || "https://integrate.api.nvidia.com/v1";
-          const nvidiaModel =
-            process.env["NVIDIA_MODEL"] || "nvidia/nemotron-3-ultra-550b-a55b";
-
-          const provider = createOpenAICompatible({
-            name: "nvidia",
-            baseURL: nvidiaBase,
-            headers: {
-              Authorization: `Bearer ${nvidiaKey}`,
-            },
-          });
-
-          const result = streamText({
-            model: provider(nvidiaModel),
-            system: systemPrompt,
-            messages: await convertToModelMessages(body.messages as UIMessage[]),
-          });
-
-          logTerminalActivity(
-            `Yaduk Chat Mentor Agent (NVIDIA NIM: ${nvidiaModel})`,
-            true,
-            null,
-            null,
+          return new Response(
+            JSON.stringify({
+              error: "Missing NVIDIA_API_KEY or GROQ_API_KEY for streaming chat.",
+            }),
+            { status: 503, headers: { "Content-Type": "application/json" } },
           );
-
-          return result.toUIMessageStreamResponse({
-            originalMessages: body.messages as UIMessage[],
-          });
         } catch (err: unknown) {
           const errMsg = err instanceof Error ? err.message : String(err);
           logTerminalActivity("Yaduk Chat Mentor Agent (Error)", false, errMsg, `Reason: ${errMsg}`);

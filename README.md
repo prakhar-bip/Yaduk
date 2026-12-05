@@ -3,8 +3,6 @@
 > **Yaduk** *(noun, Sanskrit / Indic root)*: Focused strategic guidance and purposeful execution.  
 > Yaduk serves as an intelligent architect and mentor for engineering students, transforming raw curiosity, technical skills, and constraints into verified, production-grade final-year and flagship capstone projects.
 
-[![AWS Cloud Deployment](https://img.shields.io/badge/AWS%20Cloud-Bedrock%20%7C%20S3%20%7C%20CloudWatch%20%7C%20RDS%20%7C%20App%20Runner%20%7C%20Amplify-orange?style=for-the-badge&logo=amazon-aws)](https://aws.amazon.com)
-[![Infrastructure as Code](https://img.shields.io/badge/IaC-CloudFormation%20SAM-232F3E?style=for-the-badge&logo=amazon-aws)](template.yaml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge)](https://opensource.org/licenses/MIT)
 [![Frontend](https://img.shields.io/badge/Frontend-React%2019%20%7C%20TanStack-61DAFB?style=for-the-badge&logo=react)](https://tanstack.com)
 [![Backend](https://img.shields.io/badge/Backend-FastAPI%20%7C%20Python%203.12-009688?style=for-the-badge&logo=fastapi)](https://fastapi.tiangolo.com)
@@ -12,39 +10,17 @@
 
 ---
 
-## 🚀 Cloud Production Architecture (AWS Live Deployment)
+## 🚀 Deployment Architecture (Vercel & Render)
 
-Yaduk is engineered as a cloud-native platform deployed directly on **Amazon Web Services (AWS)** to provide a persistent, highly-available live application:
+Yaduk is structured as a clean two-service monorepo that deploys on free-tier hosting with **Vercel** and **Render**:
 
-```
-┌─────────────────────────────────────────────────────────────────────────────────────────────────┐
-│                                 AWS PRODUCTION ARCHITECTURE                                     │
-├──────────────────────┬──────────────────────────────────────────────────────────────────────────┤
-│ COMPONENT            │ AWS SERVICE & SPECIFICATION                                              │
-├──────────────────────┼──────────────────────────────────────────────────────────────────────────┤
-│ Frontend Web App     │ AWS Amplify Hosting + Amazon CloudFront Global CDN (Edge SSR)            │
-│ Backend Microservice │ AWS App Runner (Containerized FastAPI with Auto-Scaling & SSL)           │
-│ Database Persistence │ Amazon RDS (PostgreSQL) Managed Relational Database                      │
-│ AI & Agent Engine    │ Amazon Bedrock (Claude 3.5) + Groq + NVIDIA NIM Multi-Tier Fallback     │
-│ Artifact Storage     │ Amazon S3 (Blueprint JSON & Codebase ZIP with Presigned URLs)           │
-│ Observability        │ Amazon CloudWatch Custom Metrics, Dashboards & Alarms                    │
-│ Infrastructure Code  │ AWS CloudFormation / SAM (template.yaml) — Full IaC                     │
-│ Rate Limiting        │ slowapi (in-memory) with configurable per-endpoint throttling            │
-│ DB Migrations        │ Alembic (versioned schema migrations for PostgreSQL)                     │
-└──────────────────────┴──────────────────────────────────────────────────────────────────────────┘
-```
-
-### AWS Services Deep Integration
-
-| AWS Service | How Yaduk Uses It | Code Reference |
-|:---|:---|:---|
-| **Amazon Bedrock** | Primary AI inference via Converse API (Claude 3.5 Sonnet). Task-aware routing with deep/fast modes. | `backend/app/services/ai_service.py` |
-| **Amazon S3** | Stores generated blueprints as JSON and codebase packages as ZIP. Presigned URLs for secure time-limited downloads. | `backend/app/services/s3_service.py` |
-| **Amazon CloudWatch** | Publishes custom metrics per AI invocation: latency, count, error rate by model tier. Pre-built monitoring dashboard. | `backend/app/services/cloudwatch_service.py` |
-| **Amazon RDS** | Managed PostgreSQL for students, projects, blueprints, and mentor conversations. Alembic-managed migrations. | `backend/alembic/` |
-| **AWS App Runner** | Auto-scaling containerized deployment with health checks. | `apprunner.yaml`, `backend/Dockerfile` |
-| **AWS Amplify** | Automated CI/CD frontend deployment with CloudFront CDN. | `amplify.yml` |
-| **AWS CloudFormation** | Complete infrastructure-as-code: VPC, RDS, S3, IAM, CloudWatch Dashboard, Alarms. | `template.yaml` |
+| Component | Deployment Target | Configuration |
+| :--- | :--- | :--- |
+| **Frontend Web App** | **Vercel** (TanStack Start + Nitro) or **Render** (Node Web Service) | `frontend/vercel.json`, `frontend/vite.config.ts`, `render.yaml` |
+| **Backend API** | **Render** (Python FastAPI Web Service) | `render.yaml`, `backend/Dockerfile` |
+| **Database** | **PostgreSQL** (Render Managed Postgres, Neon, or Supabase) | `backend/alembic/`, `backend/app/db/database.py` |
+| **AI & Agent Engine** | **NVIDIA NIM**: Mistral Large 4 (`mistralai/mistral-large-4-1t-a52b`) for doc generation & chatbot; Nemotron (`nvidia/nemotron-3.5-super-vl-120b-a12b`) for complex reasoning & code generation (optional Groq fallback) | `backend/app/services/ai_service.py` |
+| **Rate Limiting** | `slowapi` (in-memory per-endpoint throttling) | `backend/app/main.py` |
 
 ---
 
@@ -66,70 +42,47 @@ Yaduk is engineered as a cloud-native platform deployed directly on **Amazon Web
    - 8-Phase Step-by-Step Implementation Roadmap
    - Edge Cases, Technical Pitfalls & Mitigation Strategies
 10. **Interactive Yaduk AI Mentor**: Context-injected real-time chat mentor answering doubts, viva exam prep, and implementation hurdles.
-11. **Codebase Manifestation & GitHub Repo Forge**: Interactive prototype sandbox with theme switching, code preview, and 1-click export to GitHub via the Yaduk Repo Forge.
+11. **Backend Contract, Setup Inspector & Two-Engine Codegen**: Contract-grounded backend/frontend code generation with 1-click `.zip` download.
 
 ---
 
-## 🛠️ Technology Stack
-
-| Layer | Technologies |
-| :--- | :--- |
-| **Frontend** | React 19, TypeScript, TanStack Start & TanStack Router, Tailwind CSS, Lucide Icons |
-| **Backend API** | Python 3.12+, FastAPI, SQLAlchemy, Pydantic v2, Uvicorn, slowapi |
-| **Database** | PostgreSQL (Amazon RDS), Alembic Migrations |
-| **AI Layer** | Multi-Agent Orchestration Engine: AWS Bedrock → Groq → NVIDIA NIM |
-| **AWS Cloud** | Bedrock, S3, CloudWatch, RDS, App Runner, Amplify, CloudFormation |
-| **Observability** | CloudWatch Custom Metrics & Dashboard, Activity Logging |
-| **Testing** | Pytest, httpx, TestClient |
-
----
-
-## 🏁 Quick Start Guide
+## 🏁 Local Quick Start
 
 ### 1. Prerequisites
 - Python 3.12+
-- Node.js 20+ and npm / bun
-- Git
-- PostgreSQL (local or Amazon RDS)
+- Node.js 20.19+ (or Node 22+) and npm
+- PostgreSQL (local, Neon, or Supabase)
 
 ### 2. Backend Setup
 ```bash
-# Navigate to backend directory
 cd backend
 
-# Create virtual environment
 python -m venv venv
 .\venv\Scripts\activate   # Windows (or source venv/bin/activate on macOS/Linux)
 
-# Install dependencies
 pip install -r requirements.txt
 
-# Configure environment
 cp .env.example .env
-# Edit .env with your credentials (AWS, database, etc.)
+# Edit .env with your DATABASE_URL, JWT_SECRET_KEY, GROQ_API_KEY, NVIDIA_API_KEY
 
-# Run database migrations
 alembic upgrade head
-
-# Run development server
 uvicorn app.main:app --reload --port 8000
 ```
-API Documentation will be live at: `http://localhost:8000/docs`
+API docs: `http://localhost:8000/docs`
 
 ### 3. Frontend Setup
 ```bash
-# Navigate to frontend directory
 cd frontend
-
-# Install dependencies
 npm install
 
-# Start Vite / TanStack development server
+cp .env.example .env
+# Set BACKEND_URL=http://127.0.0.1:8000
+
 npm run dev
 ```
-Open your browser at `http://localhost:3000` (or `http://localhost:5173`).
+Open `http://localhost:8080` (or the port printed by Vite).
 
-### 4. Running Tests
+### 4. Running Backend Tests
 ```bash
 cd backend
 pytest tests/ -v --tb=short
@@ -137,44 +90,32 @@ pytest tests/ -v --tb=short
 
 ---
 
-## ☁️ Infrastructure as Code
+## ☁️ Deploying to Vercel & Render
 
-Deploy the complete Yaduk infrastructure stack with a single CloudFormation command:
+### Option A: Frontend on Vercel + Backend & DB on Render (Recommended)
+1. **Deploy Backend + PostgreSQL on Render**:
+   - Create a PostgreSQL database on Render (or free external Postgres on [Neon](https://neon.tech) / [Supabase](https://supabase.com) — note that Render Free Postgres expires after 30 days).
+   - Create a Render **Web Service** pointing to this repo with:
+     - **Root Directory**: `backend`
+     - **Runtime**: Python 3
+     - **Build Command**: `pip install -r requirements.txt`
+     - **Start Command**: `alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+     - **Health Check Path**: `/health`
+   - Set backend environment variables from `backend/.env.example`.
+2. **Deploy Frontend on Vercel**:
+   - Import this repo in Vercel and set **Root Directory** to `frontend`.
+   - Vercel reads `frontend/vercel.json` (`framework: "tanstack-start"`) and `frontend/vite.config.ts` automatically selects Nitro's `vercel` preset.
+   - Add `BACKEND_URL` pointing to your Render backend URL (and optionally `GROQ_API_KEY` / `NVIDIA_API_KEY` for direct chat fallback).
+   - Copy your Vercel production URL into `FRONTEND_URL` on the Render backend so CORS allows it (`*.vercel.app` is also allowed by default via `ALLOWED_ORIGIN_REGEX`).
 
-```bash
-aws cloudformation deploy \
-  --template-file template.yaml \
-  --stack-name yaduk-production \
-  --parameter-overrides \
-    DBMasterUsername=yaduk_admin \
-    DBMasterPassword=YourSecurePassword123 \
-    S3BucketName=yaduk-artifacts \
-  --capabilities CAPABILITY_NAMED_IAM
-```
-
-The [`template.yaml`](template.yaml) provisions:
-- VPC with subnets and security groups
-- Amazon RDS PostgreSQL instance
-- Amazon S3 artifact bucket with lifecycle policies
-- IAM execution role (Bedrock + S3 + CloudWatch permissions)
-- CloudWatch dashboard with AI agent metrics
-- CloudWatch alarm for high error rates
-
----
-
-## 📊 Observability & Monitoring
-
-Yaduk publishes custom CloudWatch metrics for every AI agent invocation:
-
-| Metric | Description |
-|:---|:---|
-| `InvocationLatencyMs` | End-to-end AI response time per model tier |
-| `InvocationCount` | Total invocations by agent, tier, and task type |
-| `ErrorCount` | Failed invocations (cascaded through all tiers) |
-| `ProfileCreated` | Student profile creation events |
-| `BlueprintGenerated` | Blueprint generation completions |
-
-Access the pre-built dashboard: **CloudWatch → Dashboards → Yaduk-AI-Agent-Metrics**
+### Option B: Full Stack on Render (One-Click Blueprint)
+1. Push this repo to GitHub.
+2. In Render Dashboard, click **New → Blueprint** and select this repository.
+3. Render reads [`render.yaml`](render.yaml) to provision:
+   - `yaduk-db` (PostgreSQL)
+   - `yaduk-backend` (FastAPI Python Web Service)
+   - `yaduk-frontend` (TanStack Start SSR Node Web Service)
+4. Enter the prompted API keys (`GROQ_API_KEY`, `NVIDIA_API_KEY`) when creating the Blueprint.
 
 ---
 
