@@ -2,9 +2,9 @@ import sys
 from datetime import datetime
 from typing import Optional, Any
 
-# Column header format requested:
-# date,time,ai agent that used to generate response,success,error,wraning message reason for error and warning
-LOG_HEADER = "date,time,ai agent that used to generate response,success,error,wraning message reason for error and warning"
+# Column header format:
+# date,time,ai agent that used to generate response,success,error,warning message reason for error and warning
+LOG_HEADER = "date,time,ai agent that used to generate response,success,error,warning message reason for error and warning"
 
 _header_printed = False
 
@@ -35,7 +35,7 @@ def log_activity(
 ) -> str:
     """
     Logs an activity strictly to the terminal in the exact format:
-    date,time,ai agent that used to generate response,success,error,wraning message reason for error and warning
+    date,time,ai agent that used to generate response,success,error,warning message reason for error and warning
 
     This is output ONLY to sys.stdout (terminal) and never returned to the frontend.
     """

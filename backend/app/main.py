@@ -1,7 +1,7 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from app.core.config import settings
-from app.core.activity_logger import log_activity, print_log_header
+from app.core.activity_logger import log_activity
 from app.api.endpoints import discovery, projects, gateway, auth, health, codegen, journey
 from app.db.database import engine, Base, get_db
 from app.models import student, project, user, journey as journey_model
@@ -19,9 +19,6 @@ try:
     Base.metadata.create_all(bind=engine)
 except Exception as exc:
     print(f"Database initialization notice: {exc}")
-
-# Print terminal log header once on startup
-print_log_header()
 
 # Rate limiter (in-memory; use Redis for multi-instance deployments)
 limiter = Limiter(key_func=get_remote_address, default_limits=["60/minute"])
