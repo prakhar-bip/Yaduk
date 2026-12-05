@@ -54,7 +54,7 @@ Their own project ideas / extra notes: ${p.ownIdeas || "none"}`;
 }
 
 export const buildProfile = createServerFn({ method: "POST" })
-  .inputValidator((data: { raw: StudentProfile }) => data)
+  .validator((data: { raw: StudentProfile }) => data)
   .handler(async ({ data }) => {
     const p = data.raw;
     const result = await generateJson<{
@@ -74,7 +74,7 @@ Write a structured read of this student. JSON shape:
   });
 
 export const generateIdeas = createServerFn({ method: "POST" })
-  .inputValidator((data: { profile: StudentProfile; feedback?: string[]; exclude?: string[] }) => data)
+  .validator((data: { profile: StudentProfile; feedback?: string[]; exclude?: string[] }) => data)
   .handler(async ({ data }) => {
     const { profile, feedback = [], exclude = [] } = data;
     const ideas = await generateJson<{ ideas: ProjectIdea[] }>({
@@ -101,7 +101,7 @@ JSON shape:
   });
 
 export const refineIdeas = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     (data: {
       profile: StudentProfile;
       idea: ProjectIdea;
@@ -129,7 +129,7 @@ JSON shape: {"ideas":[{"id":"","name":"","tagline":"","problem":"","solution":""
   });
 
 export const analyzeFeasibility = createServerFn({ method: "POST" })
-  .inputValidator((data: { profile: StudentProfile; idea: ProjectIdea }) => data)
+  .validator((data: { profile: StudentProfile; idea: ProjectIdea }) => data)
   .handler(async ({ data }) => {
     return await generateJson<Feasibility>({
       system: SYSTEM,
@@ -151,7 +151,7 @@ JSON shape:
   });
 
 export const generateBlueprint = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     (data: {
       profile: StudentProfile;
       idea: ProjectIdea;
@@ -335,7 +335,7 @@ export function applyBlueprintChangeFallback(
 }
 
 export const updateBlueprint = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     (data: { profile: StudentProfile; blueprint: Blueprint; request: string }) => data,
   )
   .handler(async ({ data }) => {
@@ -367,7 +367,7 @@ JSON shape: {"blueprint": <same schema as the current blueprint>, "changeSummary
   });
 
 export const summarizeBlueprint = createServerFn({ method: "POST" })
-  .inputValidator((data: { profile: StudentProfile; blueprint: Blueprint }) => data)
+  .validator((data: { profile: StudentProfile; blueprint: Blueprint }) => data)
   .handler(async ({ data }) => {
     try {
       const scroll = await generateJson<QuestScroll>({
@@ -676,7 +676,7 @@ export function generateProjectThemedSuggestions(
 }
 
 export const suggestThemes = createServerFn({ method: "POST" })
-  .inputValidator((data: { profile: StudentProfile; blueprint: Blueprint }) => data)
+  .validator((data: { profile: StudentProfile; blueprint: Blueprint }) => data)
   .handler(async ({ data }) => {
     try {
       const res = await generateJson<{ suggestions: AiThemeSuggestion[] }>({
@@ -1449,7 +1449,7 @@ ${environmentVariables.map((ev) => `${ev.key}=${ev.example}`).join("\n")}
 }
 
 export const generateBackendContract = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     (data: {
       profile: StudentProfile;
       blueprint: Blueprint;
@@ -2494,7 +2494,7 @@ export function generateProjectSetupFallback(
 }
 
 export const generateProjectSetup = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     (data: { blueprint: Blueprint; profile?: StudentProfile | null | undefined; contract?: BackendContractDoc | null | undefined }) => data
   )
   .handler(async ({ data }) => {
@@ -2740,7 +2740,7 @@ export function generateBackendEngineFallback(
 }
 
 export const generateBackendEngine = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     (data: {
       blueprint: Blueprint;
       contract: BackendContractDoc;
@@ -3013,7 +3013,7 @@ export function generateFrontendEngineFallback(
 }
 
 export const generateFrontendEngine = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     (data: {
       blueprint: Blueprint;
       selectedTheme?: string | undefined;

@@ -80,6 +80,6 @@ app.include_router(journey.router, prefix=settings.API_V1_STR + "/journey", tags
 def root_health(db: Session = Depends(get_db)):
     return health.check_health(db)
 
-@app.get("/")
+@app.api_route("/", methods=["GET", "HEAD"])
 def read_root():
     return {"message": "Welcome to Yaduk AI Backend"}
